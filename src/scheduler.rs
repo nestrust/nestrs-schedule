@@ -1,4 +1,6 @@
-use crate::{CronJob, IntervalRef, SchedulerRegistry, TimeoutRef};
+use crate::{
+    CronJob, IntervalRef, SchedulerRegistry, TimeoutRef, scheduler_registry::parse_cron_schedule,
+};
 use crate::{
     CronOptions, ScheduleModuleOptions, decorators::ScheduleMetadata, enums::SchedulerType,
 };
@@ -9,7 +11,6 @@ use nest_core::{
 use std::{
     collections::HashMap,
     future::Future,
-    str::FromStr,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -204,11 +205,17 @@ impl Scheduler {
             .map(str::parse::<chrono_tz::Tz>)
             .transpose()
             .map_err(|error| error.to_string())?;
-        let offset = options.utc_offset
-            .map(|minutes| minutes.checked_mul(60).and_then(FixedOffset::east_opt).ok_or("invalid cron UTC offset"))
+        let offset = options
+            .utc_offset
+            .map(|minutes| {
+                minutes
+                    .checked_mul(60)
+                    .and_then(FixedOffset::east_opt)
+                    .ok_or("invalid cron UTC offset")
+            })
             .transpose()?;
         let mut state = self.reserve(name)?;
-        let schedule = cron::Schedule::from_str(expression).map_err(|err| err.to_string())?;
+        let schedule = parse_cron_schedule(expression).map_err(|err| err.to_string())?;
         let mut job = CronJob::new(expression).map_err(|err| err.to_string())?;
         job.disabled = options.disabled.unwrap_or(false);
         job.initial_delay = options.initial_delay;

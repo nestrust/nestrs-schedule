@@ -1,6 +1,6 @@
 [package]
 name = "nestrs-schedule"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 description = "Rust port of @nestjs/schedule backed by Rust cron expression parsing."
 license = "MIT"
@@ -15,12 +15,12 @@ name = "schedule"
 
 [dependencies]
 inventory = "0.3"
-nest-core = { package = "nestrs-nest", path = "../nestrs-nest/packages/core", version = "0.2.2" }
+nest-core = { package = "nestrs-nest", version = "0.2.2" }
 tokio = { version = "1", features = ["rt", "time"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 cron = "0.15"
 chrono-tz = "0.10"
-schedule-macros = { path = "../nestrs-schedule-macros", package = "nestrs-schedule-macros", version = "0.1.2" }
+schedule-macros = { package = "nestrs-schedule-macros", version = "0.1.2" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"

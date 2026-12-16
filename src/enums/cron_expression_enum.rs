@@ -183,3 +183,9 @@ impl AsRef<str> for CronExpression {
         self.as_str()
     }
 }
+
+impl From<CronExpression> for String {
+    fn from(expression: CronExpression) -> Self {
+        expression.as_str().to_owned()
+    }
+}

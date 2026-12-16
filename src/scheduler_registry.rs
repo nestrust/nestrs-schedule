@@ -5,8 +5,8 @@ use crate::enums::SchedulerType;
 use crate::schedule_messages::{DUPLICATE_SCHEDULER, NO_SCHEDULER_FOUND};
 use cron::Schedule;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::str::FromStr;
+use std::{borrow::Cow, collections::HashMap};
 use thiserror::Error;
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -16,6 +16,18 @@ pub struct ScheduleError {
 }
 
 pub type ScheduleResult<T> = Result<T, ScheduleError>;
+
+/// Node cron accepts Unix five-field schedules by defaulting seconds to 0.
+pub(crate) fn parse_cron_schedule(expression: &str) -> ScheduleResult<Schedule> {
+    let trimmed = expression.trim();
+    let normalized = if trimmed.split_whitespace().count() == 5 {
+        Cow::Owned(format!("0 {trimmed}"))
+    } else {
+        Cow::Borrowed(trimmed)
+    };
+    Schedule::from_str(normalized.as_ref())
+        .map_err(|err| ScheduleError::new(format!("Invalid cron expression ({expression}): {err}")))
+}
 
 impl ScheduleError {
     pub fn new(message: impl Into<String>) -> Self {
@@ -36,9 +48,7 @@ pub struct CronJob {
 impl CronJob {
     pub fn new(cron_time: impl Into<String>) -> ScheduleResult<Self> {
         let cron_time = cron_time.into();
-        Schedule::from_str(&cron_time).map_err(|error| {
-            ScheduleError::new(format!("Invalid cron expression ({cron_time}): {error}"))
-        })?;
+        parse_cron_schedule(&cron_time)?;
         Ok(Self {
             cron_time,
             started: false,
@@ -181,5 +191,51 @@ impl SchedulerRegistry {
         self.timeouts
             .remove(name)
             .ok_or_else(|| ScheduleError::new(NO_SCHEDULER_FOUND("Timeout", Some(name))))
+    }
+}
+
+#[cfg(test)]
+mod template_tests {
+    use super::*;
+    use crate::CronExpression;
+
+    // Oracle: @nestjs/schedule 6.0.0 CronExpression + cron 4.3.0,
+    // evaluated from 2026-12-16T23:59:58Z in UTC.
+    #[test]
+    fn template_cron_next_occurrences_match_node_in_utc() {
+        let from = "2026-12-16T23:59:58Z"
+            .parse::<chrono::DateTime<chrono::Utc>>()
+            .unwrap();
+        for (expression, expected) in [
+            (
+                CronExpression::EVERY_SECOND.as_str(),
+                "2026-12-16T23:59:59Z",
+            ),
+            ("0 0 1 * * *", "2026-12-17T01:00:00Z"),
+            (
+                CronExpression::EVERY_DAY_AT_MIDNIGHT.as_str(),
+                "2026-12-17T00:00:00Z",
+            ),
+        ] {
+            let parsed = parse_cron_schedule(expression).unwrap();
+            let actual = parsed
+                .after(&from.with_timezone(&chrono_tz::UTC))
+                .next()
+                .unwrap()
+                .to_utc();
+            assert_eq!(
+                actual,
+                expected.parse::<chrono::DateTime<chrono::Utc>>().unwrap(),
+                "{expression}"
+            );
+        }
+    }
+
+    #[test]
+    fn preserves_explicit_seconds_and_year_and_rejects_invalid_inputs() {
+        assert!(parse_cron_schedule("1 2 3 4 5 *").is_ok());
+        assert!(parse_cron_schedule("0 0 0 1 1 * 2027").is_ok());
+        assert!(parse_cron_schedule("0 0 * *").is_err());
+        assert!(parse_cron_schedule("60 0 * * *").is_err());
     }
 }
